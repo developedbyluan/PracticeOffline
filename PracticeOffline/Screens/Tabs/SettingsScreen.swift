@@ -30,6 +30,7 @@ private struct AccountSection: View {
     @State private var profileOpen = false
     @State private var confirmSignOut = false
     @State private var signingOut = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var user: User? { clerk.user }
     private var email: String? { user?.primaryEmailAddress?.emailAddress }
@@ -84,12 +85,15 @@ private struct AccountSection: View {
                 Text(user == nil ? "Loading…" : (fullName ?? email ?? "Your account"))
                     .font(.body.weight(.semibold))
                     .foregroundStyle(.primary)
-                    .lineLimit(1)
+                    .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                 if fullName != nil, let email {
                     Text(email)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                        // One line: an email split with hyphens would read wrong.
                         .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                        .truncationMode(.middle)
                 }
             }
             Spacer(minLength: 0)

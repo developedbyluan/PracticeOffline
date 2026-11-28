@@ -67,13 +67,18 @@ struct HomeScreen: View {
         // Every lesson on the phone; the ones not in the list get their own section.
         let favoriteIds = Set(items.map(\.mediaId))
         let leftovers = downloads.downloadedItems().filter { !favoriteIds.contains($0.mediaId) }
+        let nothingAtAll = items.isEmpty && leftovers.isEmpty
 
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 32) {
                 if let problem {
                     StatusBanner(kind: problem)
                 }
-                if items.isEmpty {
+                if nothingAtAll {
+                    noFavorites
+                        // Fills the screen, so the message sits in the middle.
+                        .containerRelativeFrame(.vertical) { height, _ in max(height - 40, 0) }
+                } else if items.isEmpty {
                     Text("You have no favorites yet.")
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity)
@@ -89,6 +94,15 @@ struct HomeScreen: View {
             .padding(20)
         }
         .refreshable { await fetchFresh(userId: userId) }
+    }
+
+    /// No favorites and nothing downloaded.
+    private var noFavorites: some View {
+        EmptyState(
+            "No favorites yet",
+            systemImage: "heart",
+            message: "Lessons you add to your favorites will show up here, ready to play even without internet. Pull down to check again."
+        )
     }
 
     /// Downloads whose lesson left the favorites list. They stay on the phone until the
@@ -112,14 +126,11 @@ struct HomeScreen: View {
     /// Shown when the list couldn't load and there's no saved copy to fall back on.
     private func loadFailed(problem: LoadProblem, userId: String) -> some View {
         let offline = problem == .offline
-        return ContentUnavailableView {
-            Label(
-                offline ? "You're offline" : "Couldn't load your favorites",
-                systemImage: offline ? "wifi.slash" : "info.circle"
-            )
-        } description: {
-            Text(offline ? "Connect to the internet to load your favorites." : "Please try again in a moment.")
-        } actions: {
+        return EmptyState(
+            title: offline ? "You're offline" : "Couldn't load your favorites",
+            systemImage: offline ? "wifi.slash" : "info.circle",
+            message: offline ? "Connect to the internet to load your favorites." : "Please try again in a moment."
+        ) {
             Button {
                 Task {
                     isRetrying = true

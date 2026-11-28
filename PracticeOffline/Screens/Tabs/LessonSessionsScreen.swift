@@ -21,6 +21,7 @@ struct LessonSessionsScreen: View {
     let route: Route
 
     @State private var sessions: [SessionRow]?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         content
@@ -32,10 +33,11 @@ struct LessonSessionsScreen: View {
     @ViewBuilder private var content: some View {
         if let sessions {
             if sessions.isEmpty {
-                Text("No sessions left for this lesson.")
-                    .foregroundStyle(.secondary)
-                    .padding(24)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                EmptyState(
+                    "No sessions left",
+                    systemImage: "clock",
+                    message: "This lesson's sessions were uploaded or deleted. Play it again to add new ones."
+                )
             } else {
                 list(sessions)
             }
@@ -88,7 +90,11 @@ struct LessonSessionsScreen: View {
         let time = { (date: Date) in date.formatted(date: .omitted, time: .shortened) }
         let range = "\(time(session.startedAt)) – \(time(session.endedAt))"
         let duration = formatDuration(session.seconds)
-        return HStack {
+        // At the largest text sizes the length goes under the date instead of beside it.
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout())
+        return layout {
             VStack(alignment: .leading, spacing: 2) {
                 Text(date)
                     .font(.body.weight(.medium))
@@ -96,7 +102,7 @@ struct LessonSessionsScreen: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
-            Spacer()
+            if !typeSize.isAccessibilitySize { Spacer() }
             Text(duration)
                 .font(.body.weight(.semibold).monospacedDigit())
         }

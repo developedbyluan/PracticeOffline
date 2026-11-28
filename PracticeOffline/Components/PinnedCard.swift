@@ -19,6 +19,12 @@ struct PinnedCard: View {
 
     private static let buttonHeight: CGFloat = 44
 
+    // Android's sizes at the standard text size; they grow with the iPhone's text size setting.
+    @ScaledMetric(relativeTo: .title3) private var headingSize: CGFloat = 20
+    @ScaledMetric(relativeTo: .headline) private var subheadingSize: CGFloat = 17
+    @ScaledMetric(relativeTo: .body) private var bodySize: CGFloat = 16
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let range = message.pinnedRange {
@@ -29,12 +35,12 @@ struct PinnedCard: View {
                 // `verbatim`: the text is shown as written, never read as SwiftUI markdown.
                 if line.isHeading {
                     Text(verbatim: line.text)
-                        .font(.system(size: line.level >= 3 ? 17 : 20, weight: .bold))
+                        .font(.system(size: line.level >= 3 ? subheadingSize : headingSize, weight: .bold))
                         .foregroundStyle(.primary)
                         .accessibilityAddTraits(.isHeader)
                 } else {
                     Text(verbatim: line.text)
-                        .font(.system(size: 16))
+                        .font(.system(size: bodySize))
                         .lineSpacing(3)
                         .foregroundStyle(.primary)
                 }
@@ -74,7 +80,11 @@ struct PinnedCard: View {
     }
 
     private func whenRow(_ range: PinnedRange) -> some View {
-        HStack(spacing: 8) {
+        // At the largest text sizes the Now tag goes above the time, so the time has room.
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
             if isHappeningNow(range, now: now) {
                 Text("Now")
                     .font(.caption.bold())
@@ -98,7 +108,9 @@ struct PinnedCard: View {
                     ProgressView().tint(replied ? .white : .blue)
                 } else {
                     Text(replied ? "✓ \(attendingReply)" : attendingReply)
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(size: bodySize, weight: .semibold))
+                        .multilineTextAlignment(.center)
+                        .padding(.vertical, 6)
                         .foregroundStyle(replied ? .white : .blue)
                 }
             }
@@ -127,16 +139,19 @@ private struct LinkRow: View {
     let height: CGFloat
 
     @Environment(\.openURL) private var openURL
+    @ScaledMetric(relativeTo: .body) private var textSize: CGFloat = 16
 
     var body: some View {
         VStack(spacing: 4) {
             HStack(spacing: 8) {
                 Button(action: open) {
                     Text(verbatim: link.text)
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(size: textSize, weight: .semibold))
                         .foregroundStyle(.white)
-                        .lineLimit(1)
+                        .lineLimit(3)
+                        .multilineTextAlignment(.center)
                         .padding(.horizontal, 16)
+                        .padding(.vertical, 6)
                         .frame(maxWidth: .infinity, minHeight: height)
                         .background(Color.blue, in: .rect(cornerRadius: 12))
                         .contentShape(.rect(cornerRadius: 12))

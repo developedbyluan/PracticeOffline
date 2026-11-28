@@ -82,9 +82,11 @@ struct PinnedList: View {
                         problemBox(problem, showRetry: state.messages == nil)
                     }
                     if state.messages != nil, visible.isEmpty {
-                        Text("No pinned messages right now.")
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
+                        EmptyState(
+                            "Nothing pinned right now",
+                            systemImage: "pin",
+                            message: "New events and announcements will show up here. Pull down to check again."
+                        )
                     }
                     ForEach(visible) { message in
                         let replied = isReplied(message)

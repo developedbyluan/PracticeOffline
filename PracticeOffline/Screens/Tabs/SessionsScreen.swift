@@ -32,6 +32,7 @@ struct SessionsList: View {
 
     @State private var rows: [LessonRow]?
     @State private var uploading = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         NavigationStack {
@@ -58,10 +59,10 @@ struct SessionsList: View {
                 .foregroundStyle(.secondary)
         } else if let rows {
             if rows.isEmpty {
-                ContentUnavailableView(
+                EmptyState(
                     "No listening yet",
                     systemImage: "clock.arrow.circlepath",
-                    description: Text("Play a lesson and your listening time will show up here.")
+                    message: "Play a lesson and your listening time will show up here."
                 )
             } else {
                 list(rows)
@@ -92,7 +93,11 @@ struct SessionsList: View {
 
     private func rowView(_ row: LessonRow) -> some View {
         let sessions = "\(row.sessionCount) \(row.sessionCount == 1 ? "session" : "sessions")"
-        return HStack(spacing: 12) {
+        // At the largest text sizes the picture goes above the name, so the name has room.
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
             Group {
                 if row.thumbnailURL != nil || row.thumbnailFile != nil {
                     ThumbnailImage(url: row.thumbnailURL, localFile: row.thumbnailFile)
@@ -107,7 +112,7 @@ struct SessionsList: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(row.name)
                     .font(.headline)
-                    .lineLimit(2)
+                    .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
                 Text("\(Text(formatDuration(row.totalSeconds)).fontWeight(.semibold).foregroundStyle(.primary)) · \(sessions)")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
