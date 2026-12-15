@@ -80,6 +80,8 @@ final class PlaybackEngine {
     private static let saveEverySeconds: Double = 5
     /// The lock screen's skip buttons, the same as the player's.
     private static let skipSeconds: Double = 5
+    /// Pressing Play this close to the end starts the lesson again from the beginning.
+    private static let endToleranceSeconds: Double = 0.25
 
     @ObservationIgnored private let player: AVPlayer
     @ObservationIgnored private let mediaId: Int
@@ -90,6 +92,8 @@ final class PlaybackEngine {
     @ObservationIgnored private var commandTargets: [(MPRemoteCommand, Any)] = []
     @ObservationIgnored private var appObservers: [any NSObjectProtocol] = []
     @ObservationIgnored private var artwork: MPMediaItemArtwork?
+    /// Goes up on every Pause, so a restart from the end knows if Pause came in meanwhile.
+    @ObservationIgnored private var pauseCount = 0
     /// This visit's listening session.
     @ObservationIgnored private let playTime: PlayTimeTracker
 
@@ -138,6 +142,7 @@ final class PlaybackEngine {
             MainActor.assumeIsolated { self?.update(time) }
         }
         watchAppState()
+        watchEnd()
         isLoaded = true
         setUpLockScreen()
         await loadArtwork()
@@ -146,7 +151,9 @@ final class PlaybackEngine {
     private func update(_ time: CMTime) {
         currentTime = time.seconds.isFinite ? time.seconds : 0
         let wasPlaying = playing
-        playing = player.timeControlStatus != .paused
+        // A rate of 0 also counts as stopped: at the end of the file the last time update
+        // can arrive before the status says "paused".
+        playing = player.timeControlStatus != .paused && player.rate != 0
         if wasPlaying != playing {
             updateNowPlaying()
             // On pause, including reaching the end, a phone call, or the lock screen.
@@ -163,12 +170,40 @@ final class PlaybackEngine {
     func play() {
         // Nothing to play if the file didn't load (e.g. a damaged file).
         guard isLoaded, !failed, !stopped else { return }
+        // At the end there's nothing left to play: start again from the beginning
+        // (the player's button does this itself; this covers the lock screen's Play).
+        if duration > 0, currentTime >= duration - Self.endToleranceSeconds {
+            let request = pauseCount
+            playing = true
+            Task {
+                await seek(to: 0)
+                // Unless Pause was pressed (or the player closed) during the jump back.
+                guard !stopped, pauseCount == request else { return }
+                player.play()
+                playing = true
+                updateNowPlaying()
+            }
+            return
+        }
         player.play()
         playing = true
         updateNowPlaying()
     }
 
+    /// The file played to the end: AVPlayer stops by itself, and the time updates stop
+    /// with it, so the screen and lock screen are told here.
+    private func reachedEnd() {
+        guard !stopped else { return }
+        currentTime = duration
+        playing = false
+        playTime.setPlaying(false)
+        // Saved as finished, so the next open starts from the beginning.
+        savePosition()
+        updateNowPlaying()
+    }
+
     func pause() {
+        pauseCount += 1
         player.pause()
         playing = false
         playTime.setPlaying(false)
@@ -220,6 +255,16 @@ final class PlaybackEngine {
         guard isLoaded, !stopped, duration > 0 else { return }
         PlaybackPositions.save(mediaId: mediaId, seconds: currentTime, duration: duration)
         lastSaved = currentTime
+    }
+
+    /// Tells `reachedEnd()` when the file has played to the end. Removed in `stop()`.
+    private func watchEnd() {
+        let observer = NotificationCenter.default.addObserver(
+            forName: AVPlayerItem.didPlayToEndTimeNotification, object: player.currentItem, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.reachedEnd() }
+        }
+        appObservers.append(observer)
     }
 
     /// When the app leaves the screen. Playback goes on; this is in case the app is then closed.
