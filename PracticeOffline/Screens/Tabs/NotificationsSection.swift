@@ -9,6 +9,7 @@ struct NotificationsSection: View {
     @State private var store = ReminderSettingsStore.shared
     @Environment(\.openURL) private var openURL
     @State private var asking = false
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// Notifications were refused before: offer the iPhone's Settings.
     @State private var offerSettings = false
 
@@ -63,7 +64,11 @@ struct NotificationsSection: View {
 
     /// Shown while the iPhone doesn't allow this app's notifications.
     private var notice: some View {
-        HStack(spacing: 12) {
+        // At the largest text sizes the button goes under the text, so the text has room.
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+            : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Notifications are off for this app")
                     .font(.subheadline.weight(.semibold))
@@ -71,7 +76,7 @@ struct NotificationsSection: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
-            Spacer(minLength: 0)
+            if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
             Button(permission.canAskAgain ? "Turn on" : "Open Settings") {
                 Task { await turnOnFromNotice() }
             }

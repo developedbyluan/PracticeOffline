@@ -56,6 +56,9 @@ struct PlayerLayout<Media: View>: View {
                 .font(.headline)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
+                // The transcript needs the room; it has its own "Aa" size.
+                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 24)
                 .padding(.bottom, 16)
                 .accessibilityAddTraits(.isHeader)
