@@ -71,18 +71,27 @@ final class PracticeReminders {
 /// Shows notifications that arrive while the app is open as a banner, with sound, and
 /// handles taps (port of src/notifications/taps.ts): an event reminder opens the Pinned
 /// tab, whether the app was running or not. Other notifications simply open the app.
-/// Not tied to the main thread: the system calls it on its own queue, so a
+/// Not tied to the main thread: the system may call it on its own queue, so a
 /// main-thread-only version would crash.
+///
+/// Uses the completion-handler versions, not the `async` ones: an `async` version calls
+/// the system's completion handler from a background thread, and after a tap UIKit then
+/// stops the app ("_performBlockAfterCATransactionCommitSynchronizes", seen in crash
+/// reports from an iPhone). The handlers here are always called on the main thread.
 nonisolated final class ForegroundNotifications: NSObject, UNUserNotificationCenterDelegate, Sendable {
     static let shared = ForegroundNotifications()
 
     func userNotificationCenter(_ center: UNUserNotificationCenter,
-                                willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+                                willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         // A new event was pinned: an open Pinned tab shows it right away.
-        if notification.request.content.userInfo["type"] as? String == PushNotifications.newPinnedType {
-            await MainActor.run { AppNavigation.shared.newPinnedArrived() }
+        let isNewPinned = notification.request.content.userInfo["type"] as? String == PushNotifications.newPinnedType
+        // The system's handler isn't marked thread-safe; it's only ever called on main here.
+        nonisolated(unsafe) let done = completionHandler
+        DispatchQueue.main.async {
+            if isNewPinned { MainActor.assumeIsolated { AppNavigation.shared.newPinnedArrived() } }
+            done([.banner, .list, .sound])
         }
-        return [.banner, .list, .sound]
     }
 
     /// Notification types whose tap opens the Pinned tab: the event reminder (on the phone)
@@ -90,11 +99,15 @@ nonisolated final class ForegroundNotifications: NSObject, UNUserNotificationCen
     private static let opensPinned: Set<String> = [EventReminders.notificationType, PushNotifications.newPinnedType]
 
     func userNotificationCenter(_ center: UNUserNotificationCenter,
-                                didReceive response: UNNotificationResponse) async {
-        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
-              let type = response.notification.request.content.userInfo["type"] as? String,
-              Self.opensPinned.contains(type)
-        else { return }
-        await MainActor.run { AppNavigation.shared.openPinned() }
+                                didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        let type = response.notification.request.content.userInfo["type"] as? String
+        let opensPinned = response.actionIdentifier == UNNotificationDefaultActionIdentifier
+            && type.map(Self.opensPinned.contains) == true
+        nonisolated(unsafe) let done = completionHandler
+        DispatchQueue.main.async {
+            if opensPinned { MainActor.assumeIsolated { AppNavigation.shared.openPinned() } }
+            done()
+        }
     }
 }
