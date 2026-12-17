@@ -33,11 +33,41 @@ struct MainScreen: View {
             // `user` is set for pending sessions too, like treatPendingAsSignedOut: false.
             TabsLayout()
         } else {
-            Button("Sign In") { isAuthOpen = true }
-                .sheet(isPresented: $isAuthOpen) {
-                    // Closes itself once sign-in finishes.
-                    AuthView()
+            signedOut
+        }
+    }
+
+    /// Full-screen picture with the "Sign In" button at the bottom.
+    private var signedOut: some View {
+        VStack {
+            Spacer()
+            Button { isAuthOpen = true } label: {
+                Text("Sign In")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .padding(.horizontal, 24)
+            .padding(.bottom, 16)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            Image(decorative: "SignInBackground")
+                .resizable()
+                .scaledToFill()
+                // Darker at the bottom so the button stands out.
+                .overlay(alignment: .bottom) {
+                    LinearGradient(colors: [.clear, .black.opacity(0.6)], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 260)
                 }
+                .ignoresSafeArea()
+        }
+        .preferredColorScheme(.dark)
+        .sheet(isPresented: $isAuthOpen) {
+            // Closes itself once sign-in finishes.
+            AuthView()
         }
     }
 }
