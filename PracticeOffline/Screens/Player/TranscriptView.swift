@@ -105,8 +105,8 @@ struct TranscriptView: View {
     private func follow(_ active: Int, proxy: ScrollViewProxy, animated: Bool) {
         guard active >= 0, active < lines.count,
               Date.now.timeIntervalSince(lastManualScroll) >= Self.manualScrollPause else { return }
-        // Keep the current line a little below the top of the list.
-        let scroll = { proxy.scrollTo(lines[active].id, anchor: UnitPoint(x: 0.5, y: 0.05)) }
+        // Keep the current line about a third of the way down, with earlier lines above it.
+        let scroll = { proxy.scrollTo(lines[active].id, anchor: UnitPoint(x: 0.5, y: 1.0 / 3)) }
         if animated {
             withAnimation(.easeInOut(duration: 0.35), scroll)
         } else {
