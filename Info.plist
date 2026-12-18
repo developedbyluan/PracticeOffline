@@ -8,6 +8,12 @@
 	<string>$(API_USER)</string>
 	<key>ClerkPublishableKey</key>
 	<string>$(CLERK_PUBLISHABLE_KEY)</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Records you while you shadow a lesson. Recordings stay on your phone.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Records your voice while you shadow a lesson.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Saves a recording to your Photos when you ask.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>

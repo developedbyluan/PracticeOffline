@@ -146,6 +146,8 @@ private struct AccountSection: View {
         deleting = true
         do {
             try await user.delete()
+            // Recordings are on this phone only; they go with the account.
+            ShadowRecordings.shared.deleteAll()
             // Clerk signs out by itself; MainScreen then shows the sign-in screen and
             // cancels this account's reminders and push registration.
         } catch {

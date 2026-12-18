@@ -23,6 +23,7 @@ struct AudioPlayerScreen: View {
     var body: some View {
         PlayerLayout(
             title: title,
+            mediaId: mediaId,
             media: { ThumbnailImage(url: artworkURL, localFile: artworkFile) },
             transcript: transcript,
             currentTime: engine?.currentTime ?? 0,

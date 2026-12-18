@@ -1,13 +1,16 @@
+import AVFoundation
 import SwiftUI
 
 /// Port of src/components/player/PlayerLayout.tsx: title, picture, transcript, seek bar,
 /// play/pause, ±5 s, the hide-picture arrow, the repeat range (see docs/play-range.md)
-/// and the "Aa" text size.
+/// the "Aa" text size, and the shadowing recorder (a selfie video while the lesson plays).
 /// The player screen's look, shared by every player engine: each engine passes in its
 /// state and controls; this view doesn't know what's playing.
 /// The Favorites menu button comes in a later milestone.
 struct PlayerLayout<Media: View>: View {
     let title: String
+    /// Recordings are kept per lesson.
+    let mediaId: Int
     /// The artwork (audio) or the video, shown full width.
     @ViewBuilder let media: Media
     /// nil while loading.
@@ -21,6 +24,8 @@ struct PlayerLayout<Media: View>: View {
     let onPlay: () -> Void
     let onPause: () -> Void
     let onSeek: (Double) async -> Void
+    /// False while fullscreen video is open: a recording stops.
+    var recordingAllowed = true
 
     /// How close to the end counts as finished, so Play starts again from the beginning.
     private static var endToleranceSeconds: Double { 0.25 }
@@ -40,6 +45,11 @@ struct PlayerLayout<Media: View>: View {
     /// Hides the picture to give the transcript more room. Not saved.
     @State private var mediaHidden = false
     @AppStorage(TranscriptTextSize.storageKey) private var textSizeIndex = TranscriptTextSize.defaultIndex
+    /// The selfie recorder. Not saved: closing the player stops it.
+    @State private var recorder = ShadowRecorder()
+    @State private var recordings = ShadowRecordings.shared
+    @State private var showRecordings = false
+    @Environment(\.scenePhase) private var scenePhase
 
     private var lines: [TranscriptLine]? {
         if case .lines(let lines) = transcript { lines } else { nil }
@@ -104,6 +114,31 @@ struct PlayerLayout<Media: View>: View {
         .onChange(of: currentTime) { previous, current in
             loopIfNeeded(previous: previous, current: current)
         }
+        // The selfie preview, top right, over the picture.
+        .overlay(alignment: .topTrailing) {
+            if recorder.isRecording || recorder.state == .starting, let session = recorder.session {
+                SelfiePreview(session: session, since: recordingSince)
+                    .padding(.top, 64)
+                    .padding(.trailing, 12)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: recorder.isRecording)
+        .sheet(isPresented: $showRecordings) {
+            RecordingsSheet(mediaId: mediaId, lessonTitle: title)
+        }
+        // A recording ends when the player closes, fullscreen opens, or the app leaves.
+        .onDisappear { recorder.shutDown() }
+        .onChange(of: recordingAllowed) { _, allowed in
+            if !allowed { recorder.stop() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { recorder.stop() }
+        }
+    }
+
+    private var recordingSince: Date? {
+        if case .recording(let since) = recorder.state { since } else { nil }
     }
 
     // MARK: - Parts
@@ -177,7 +212,8 @@ struct PlayerLayout<Media: View>: View {
     /// Grey and smaller than the playback controls, so it reads as secondary.
     private var menu: some View {
         let textSize = TranscriptTextSize.at(textSizeIndex)
-        return HStack(spacing: 48) {
+        let recordingCount = recordings.count(mediaId: mediaId)
+        return HStack(spacing: 20) {
             MenuButton(systemImage: "textformat.size", caption: "Text size", color: .gray) {
                 textSizeIndex = TranscriptTextSize.next(after: textSizeIndex)
             }
@@ -192,6 +228,22 @@ struct PlayerLayout<Media: View>: View {
             .accessibilityLabel(range == nil ? "Repeat a range" : "Stop repeating")
             .accessibilityHint(range == nil ? "Repeats the current line. Long-press lines to add them." : "")
             .accessibilityAddTraits(range == nil ? [] : .isSelected)
+
+            MenuButton(systemImage: recorder.isRecording ? "stop.circle.fill" : "record.circle",
+                       caption: recorder.isRecording ? "Stop" : "Record",
+                       color: recorder.isRecording ? .red : .gray) {
+                Task { await toggleRecording() }
+            }
+            .disabled(recorder.isBusy || !isLoaded || !recordingAllowed)
+            .accessibilityLabel(recorder.isRecording ? "Stop recording" : "Record yourself")
+            .accessibilityHint(recorder.isRecording ? "" : "Films you with the front camera while the lesson plays")
+
+            MenuButton(systemImage: "video", caption: recordingCount > 0 ? "Recordings (\(recordingCount))" : "Recordings",
+                       color: .gray) {
+                showRecordings = true
+            }
+            .disabled(recorder.isRecording)
+            .accessibilityLabel("My recordings, \(recordingCount)")
         }
     }
 
@@ -212,6 +264,16 @@ struct PlayerLayout<Media: View>: View {
             await onSeek(0)
         }
         onPlay()
+    }
+
+    /// Starts recording and plays the lesson, or stops recording (the lesson keeps going).
+    private func toggleRecording() async {
+        if recorder.isRecording {
+            recorder.stop()
+            return
+        }
+        guard await recorder.start(mediaId: mediaId) else { return }
+        if !playing { await togglePlay() }
     }
 
     private func skip(_ delta: Double) {
@@ -320,6 +382,38 @@ private struct SkipButton: View {
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.35)
         .accessibilityLabel(seconds < 0 ? "Back 5 seconds" : "Forward 5 seconds")
+    }
+}
+
+/// The small mirrored camera picture with a red dot and the recording time.
+private struct SelfiePreview: View {
+    let session: AVCaptureSession
+    let since: Date?
+
+    var body: some View {
+        CameraPreview(session: session)
+            .frame(width: 112, height: 150)
+            .clipShape(.rect(cornerRadius: 14))
+            .overlay(alignment: .bottom) {
+                if let since {
+                    HStack(spacing: 4) {
+                        Circle().fill(.red).frame(width: 8, height: 8)
+                        TimelineView(.periodic(from: since, by: 1)) { context in
+                            Text(formatTime(context.date.timeIntervalSince(since)))
+                                .font(.caption2.monospacedDigit().weight(.semibold))
+                                .foregroundStyle(.white)
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(.black.opacity(0.55), in: .capsule)
+                    .padding(.bottom, 6)
+                }
+            }
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.8), lineWidth: 2))
+            .shadow(radius: 6)
+            .accessibilityElement()
+            .accessibilityLabel("Recording")
     }
 }
 
