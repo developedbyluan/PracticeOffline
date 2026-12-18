@@ -15,7 +15,8 @@ enum TranscriptResult {
 ///
 /// Beyond the Android app: questions and answers get a Q or A badge (the badge style comes
 /// from the Android fullscreen subtitles). Only the English is shown: the IPA and
-/// Vietnamese in the transcript data are left out on purpose.
+/// Vietnamese in the transcript data are left out on purpose. A speaker label shows only
+/// when the speaker changes: some lessons repeat "Narrator:" on every line.
 struct TranscriptView: View {
     let lines: [TranscriptLine]
     /// seconds
@@ -36,6 +37,7 @@ struct TranscriptView: View {
 
     var body: some View {
         let active = activeLineIndex(lines, currentTime: currentTime)
+        let labelShown = Self.labelShown(lines)
 
         ScrollViewReader { proxy in
             ScrollView {
@@ -44,6 +46,7 @@ struct TranscriptView: View {
                         let inRange = range?.contains(line) ?? false
                         TranscriptLineView(
                             line: line,
+                            showsLabel: labelShown[index],
                             isActive: index == active,
                             hidden: line.isAnswerHidden(at: currentTime),
                             inRange: inRange,
@@ -80,6 +83,25 @@ struct TranscriptView: View {
         }
     }
 
+    /// For each line, whether its speaker label shows: only when it names someone other
+    /// than the last label. Lines with no speaker ("") continue the same speaker; a question
+    /// or answer line ends it, so the next label shows again.
+    static func labelShown(_ lines: [TranscriptLine]) -> [Bool] {
+        var current: String?
+        return lines.map { line in
+            switch line.speaker {
+            case "": return false
+            case "question", "answer":
+                current = nil
+                return false
+            default:
+                guard let label = line.speakerLabel else { return false }
+                defer { current = label }
+                return label != current
+            }
+        }
+    }
+
     private func follow(_ active: Int, proxy: ScrollViewProxy, animated: Bool) {
         guard active >= 0, active < lines.count,
               Date.now.timeIntervalSince(lastManualScroll) >= Self.manualScrollPause else { return }
@@ -97,6 +119,8 @@ struct TranscriptView: View {
 /// the audio plays (the Android app memoizes its lines for the same reason).
 private struct TranscriptLineView: View, Equatable {
     let line: TranscriptLine
+    /// The speaker label, unless the line above has the same speaker.
+    let showsLabel: Bool
     let isActive: Bool
     /// A blurred answer line.
     let hidden: Bool
@@ -117,7 +141,7 @@ private struct TranscriptLineView: View, Equatable {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if let label = line.speakerLabel {
+            if showsLabel, let label = line.speakerLabel {
                 Text(label)
                     .font(.headline)
                     .foregroundStyle(.secondary)
@@ -160,7 +184,7 @@ private struct TranscriptLineView: View, Equatable {
     }
 
     static func == (a: Self, b: Self) -> Bool {
-        a.line.id == b.line.id && a.isActive == b.isActive && a.hidden == b.hidden
+        a.line.id == b.line.id && a.showsLabel == b.showsLabel && a.isActive == b.isActive && a.hidden == b.hidden
             && a.inRange == b.inRange && a.fontSize == b.fontSize && a.lineHeight == b.lineHeight
     }
 }
