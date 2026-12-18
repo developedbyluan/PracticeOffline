@@ -1,13 +1,16 @@
+import AVFoundation
 import SwiftUI
 
 /// Port of src/components/player/PlayerLayout.tsx: title, picture, transcript, seek bar,
 /// play/pause, ±5 s, the hide-picture arrow, the repeat range (see docs/play-range.md)
-/// and the "Aa" text size.
+/// the "Aa" text size, and the shadowing recorder (a selfie video while the lesson plays).
 /// The player screen's look, shared by every player engine: each engine passes in its
 /// state and controls; this view doesn't know what's playing.
 /// The Favorites menu button comes in a later milestone.
 struct PlayerLayout<Media: View>: View {
     let title: String
+    /// Recordings are kept per lesson.
+    let mediaId: Int
     /// The artwork (audio) or the video, shown full width.
     @ViewBuilder let media: Media
     /// nil while loading.
@@ -21,6 +24,8 @@ struct PlayerLayout<Media: View>: View {
     let onPlay: () -> Void
     let onPause: () -> Void
     let onSeek: (Double) async -> Void
+    /// False while fullscreen video is open: a recording stops.
+    var recordingAllowed = true
 
     /// How close to the end counts as finished, so Play starts again from the beginning.
     private static var endToleranceSeconds: Double { 0.25 }
@@ -40,6 +45,11 @@ struct PlayerLayout<Media: View>: View {
     /// Hides the picture to give the transcript more room. Not saved.
     @State private var mediaHidden = false
     @AppStorage(TranscriptTextSize.storageKey) private var textSizeIndex = TranscriptTextSize.defaultIndex
+    /// The selfie recorder. Not saved: closing the player stops it.
+    @State private var recorder = ShadowRecorder()
+    @State private var recordings = ShadowRecordings.shared
+    @State private var showRecordings = false
+    @Environment(\.scenePhase) private var scenePhase
 
     private var lines: [TranscriptLine]? {
         if case .lines(let lines) = transcript { lines } else { nil }
@@ -104,6 +114,29 @@ struct PlayerLayout<Media: View>: View {
         .onChange(of: currentTime) { previous, current in
             loopIfNeeded(previous: previous, current: current)
         }
+        // The selfie preview: drag it to any corner, tap it to shrink it.
+        .overlay {
+            if recorder.isRecording || recorder.state == .starting, let session = recorder.session {
+                FloatingSelfie(session: session, since: recordingSince)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: recorder.isRecording)
+        .sheet(isPresented: $showRecordings) {
+            RecordingsSheet(mediaId: mediaId, lessonTitle: title)
+        }
+        // A recording ends when the player closes, fullscreen opens, or the app leaves.
+        .onDisappear { recorder.shutDown() }
+        .onChange(of: recordingAllowed) { _, allowed in
+            if !allowed { recorder.stop() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { recorder.stop() }
+        }
+    }
+
+    private var recordingSince: Date? {
+        if case .recording(let since) = recorder.state { since } else { nil }
     }
 
     // MARK: - Parts
@@ -177,7 +210,8 @@ struct PlayerLayout<Media: View>: View {
     /// Grey and smaller than the playback controls, so it reads as secondary.
     private var menu: some View {
         let textSize = TranscriptTextSize.at(textSizeIndex)
-        return HStack(spacing: 48) {
+        let recordingCount = recordings.count(mediaId: mediaId)
+        return HStack(spacing: 20) {
             MenuButton(systemImage: "textformat.size", caption: "Text size", color: .gray) {
                 textSizeIndex = TranscriptTextSize.next(after: textSizeIndex)
             }
@@ -192,6 +226,27 @@ struct PlayerLayout<Media: View>: View {
             .accessibilityLabel(range == nil ? "Repeat a range" : "Stop repeating")
             .accessibilityHint(range == nil ? "Repeats the current line. Long-press lines to add them." : "")
             .accessibilityAddTraits(range == nil ? [] : .isSelected)
+
+            MenuButton(systemImage: recorder.isRecording ? "stop.circle.fill" : "record.circle",
+                       caption: recorder.isRecording ? "Stop" : "Record",
+                       color: recorder.isRecording ? .red : .gray) {
+                Task { await toggleRecording() }
+            }
+            .disabled(recorder.isBusy || !isLoaded || !recordingAllowed)
+            // Greyed out while the lesson plays: starting the camera then cuts the lesson's
+            // sound on iPhone. Still tappable, to say why.
+            .opacity(recordWaitsForPause ? 0.35 : 1)
+            .accessibilityLabel(recorder.isRecording ? "Stop recording" : "Record yourself")
+            .accessibilityHint(recorder.isRecording ? ""
+                               : recordWaitsForPause ? "Pause the lesson first"
+                               : "Films you with the front camera. Then press Play.")
+
+            MenuButton(systemImage: "video", caption: recordingCount > 0 ? "Recordings (\(recordingCount))" : "Recordings",
+                       color: .gray) {
+                showRecordings = true
+            }
+            .disabled(recorder.isRecording)
+            .accessibilityLabel("My recordings, \(recordingCount)")
         }
     }
 
@@ -212,6 +267,22 @@ struct PlayerLayout<Media: View>: View {
             await onSeek(0)
         }
         onPlay()
+    }
+
+    /// Record waits until the lesson is paused (see the Record button).
+    private var recordWaitsForPause: Bool { playing && !recorder.isRecording }
+
+    /// Starts recording (then you press Play), or stops recording (the lesson keeps going).
+    private func toggleRecording() async {
+        if recorder.isRecording {
+            recorder.stop()
+            return
+        }
+        guard !recordWaitsForPause else {
+            Toast.show("Pause the lesson to start recording.")
+            return
+        }
+        _ = await recorder.start(mediaId: mediaId)
     }
 
     private func skip(_ delta: Double) {
@@ -320,6 +391,134 @@ private struct SkipButton: View {
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.35)
         .accessibilityLabel(seconds < 0 ? "Back 5 seconds" : "Forward 5 seconds")
+    }
+}
+
+/// A corner of the player for the selfie preview.
+private enum SelfieCorner: String {
+    case topLeading, topTrailing, bottomLeading, bottomTrailing
+
+    var isTop: Bool { self == .topLeading || self == .topTrailing }
+    var isLeading: Bool { self == .topLeading || self == .bottomLeading }
+
+    static func nearest(to point: CGPoint, in size: CGSize) -> SelfieCorner {
+        let top = point.y < size.height / 2
+        let leading = point.x < size.width / 2
+        switch (top, leading) {
+        case (true, true): return .topLeading
+        case (true, false): return .topTrailing
+        case (false, true): return .bottomLeading
+        case (false, false): return .bottomTrailing
+        }
+    }
+}
+
+/// The selfie preview, floating over the player. Drag it and it snaps to the nearest
+/// corner (remembered for next time); tap it to shrink it to a small pill so nothing is
+/// covered, and tap the pill to bring it back. Recording goes on either way.
+private struct FloatingSelfie: View {
+    let session: AVCaptureSession
+    let since: Date?
+
+    @AppStorage("selfieCorner") private var cornerName = SelfieCorner.topTrailing.rawValue
+    @AppStorage("selfieCollapsed") private var collapsed = false
+    @State private var drag: CGSize = .zero
+
+    /// Keeps the top corners under the title, and the bottom ones above the seek bar,
+    /// Play and the menu row.
+    private static let topInset: CGFloat = 64
+    private static let bottomInset: CGFloat = 244
+    private static let sideInset: CGFloat = 12
+
+    private var corner: SelfieCorner { SelfieCorner(rawValue: cornerName) ?? .topTrailing }
+
+    var body: some View {
+        GeometryReader { geo in
+            let size = collapsed ? CGSize(width: 86, height: 32) : CGSize(width: 112, height: 150)
+            let center = center(for: corner, size: size, in: geo.size)
+            SelfiePreview(session: session, since: since, collapsed: collapsed)
+                .frame(width: size.width, height: size.height)
+                .contentShape(.rect)
+                .position(x: center.x + drag.width, y: center.y + drag.height)
+                .gesture(
+                    DragGesture(minimumDistance: 8)
+                        .onChanged { drag = $0.translation }
+                        .onEnded { value in
+                            let dropped = CGPoint(x: center.x + value.translation.width,
+                                                  y: center.y + value.translation.height)
+                            withAnimation(.spring(duration: 0.3)) {
+                                cornerName = SelfieCorner.nearest(to: dropped, in: geo.size).rawValue
+                                drag = .zero
+                            }
+                        }
+                )
+                .onTapGesture {
+                    withAnimation(.spring(duration: 0.25)) { collapsed.toggle() }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(collapsed ? "Recording, camera preview hidden" : "Recording, camera preview")
+                .accessibilityHint(collapsed ? "Shows the camera preview" : "Hides the camera preview")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityActions {
+                    Button("Move to top left") { cornerName = SelfieCorner.topLeading.rawValue }
+                    Button("Move to top right") { cornerName = SelfieCorner.topTrailing.rawValue }
+                    Button("Move to bottom left") { cornerName = SelfieCorner.bottomLeading.rawValue }
+                    Button("Move to bottom right") { cornerName = SelfieCorner.bottomTrailing.rawValue }
+                }
+        }
+    }
+
+    private func center(for corner: SelfieCorner, size: CGSize, in area: CGSize) -> CGPoint {
+        let x = corner.isLeading
+            ? Self.sideInset + size.width / 2
+            : area.width - Self.sideInset - size.width / 2
+        let y = corner.isTop
+            ? Self.topInset + size.height / 2
+            : area.height - Self.bottomInset - size.height / 2
+        return CGPoint(x: x, y: y)
+    }
+}
+
+/// The small mirrored camera picture with a red dot and the recording time, or just the
+/// dot and the time in a pill when shrunk.
+private struct SelfiePreview: View {
+    let session: AVCaptureSession
+    let since: Date?
+    let collapsed: Bool
+
+    var body: some View {
+        if collapsed {
+            timer
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(.black.opacity(0.7), in: .capsule)
+                .overlay(Capsule().stroke(.white.opacity(0.8), lineWidth: 1.5))
+                .shadow(radius: 4)
+        } else {
+            CameraPreview(session: session)
+                .clipShape(.rect(cornerRadius: 14))
+                .overlay(alignment: .bottom) {
+                    timer
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(.black.opacity(0.55), in: .capsule)
+                        .padding(.bottom, 6)
+                }
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.8), lineWidth: 2))
+                .shadow(radius: 6)
+        }
+    }
+
+    private var timer: some View {
+        HStack(spacing: 4) {
+            Circle().fill(.red).frame(width: 8, height: 8)
+            if let since {
+                TimelineView(.periodic(from: since, by: 1)) { context in
+                    Text(formatTime(context.date.timeIntervalSince(since)))
+                        .font(.caption2.monospacedDigit().weight(.semibold))
+                        .foregroundStyle(.white)
+                }
+            }
+        }
     }
 }
 

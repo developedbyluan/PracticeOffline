@@ -30,6 +30,7 @@ struct VideoPlayerScreen: View {
     var body: some View {
         PlayerLayout(
             title: title,
+            mediaId: mediaId,
             media: { videoArea },
             transcript: transcript,
             currentTime: engine?.currentTime ?? 0,
@@ -38,7 +39,8 @@ struct VideoPlayerScreen: View {
             playing: engine?.playing ?? false,
             onPlay: { engine?.play() },
             onPause: { engine?.pause() },
-            onSeek: { seconds in await engine?.seek(to: seconds) }
+            onSeek: { seconds in await engine?.seek(to: seconds) },
+            recordingAllowed: !fullscreen
         )
         .task(id: localURL) {
             let engine = PlaybackEngine(
