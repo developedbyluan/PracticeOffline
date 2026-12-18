@@ -11,11 +11,6 @@ struct SettingsScreen: View {
                 AccountSection()
 
                 NotificationsSection()
-
-                Section {
-                    EventRemindersRow()
-                    NewPinnedEventsRow()
-                }
             }
             .navigationTitle("Settings")
         }

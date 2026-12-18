@@ -17,12 +17,6 @@ nonisolated enum APIAuth {
         try header(userKey: "APIUser", passKey: "APIPass", names: "API_USER or API_PASS")
     }
 
-    /// For the commonvocab server (pinned messages), which has its own login.
-    static func commonvocabHeader() throws -> String {
-        try header(userKey: "CommonvocabAPIUser", passKey: "CommonvocabAPIPass",
-                   names: "COMMONVOCAB_API_USER or COMMONVOCAB_API_PASS")
-    }
-
     private static func header(userKey: String, passKey: String, names: String) throws -> String {
         let info = Bundle.main.infoDictionary ?? [:]
         let user = (info[userKey] as? String ?? "").trimmingCharacters(in: .whitespaces)

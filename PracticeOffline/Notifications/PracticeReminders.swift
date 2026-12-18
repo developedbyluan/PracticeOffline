@@ -68,9 +68,8 @@ final class PracticeReminders {
     }
 }
 
-/// Shows notifications that arrive while the app is open as a banner, with sound, and
-/// handles taps (port of src/notifications/taps.ts): an event reminder opens the Pinned
-/// tab, whether the app was running or not. Other notifications simply open the app.
+/// Shows notifications that arrive while the app is open as a banner, with sound. A tap
+/// simply opens the app (the only notifications are the daily practice reminders).
 /// Not tied to the main thread: the system may call it on its own queue, so a
 /// main-thread-only version would crash.
 ///
@@ -84,30 +83,15 @@ nonisolated final class ForegroundNotifications: NSObject, UNUserNotificationCen
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        // A new event was pinned: an open Pinned tab shows it right away.
-        let isNewPinned = notification.request.content.userInfo["type"] as? String == PushNotifications.newPinnedType
         // The system's handler isn't marked thread-safe; it's only ever called on main here.
         nonisolated(unsafe) let done = completionHandler
-        DispatchQueue.main.async {
-            if isNewPinned { MainActor.assumeIsolated { AppNavigation.shared.newPinnedArrived() } }
-            done([.banner, .list, .sound])
-        }
+        DispatchQueue.main.async { done([.banner, .list, .sound]) }
     }
-
-    /// Notification types whose tap opens the Pinned tab: the event reminder (on the phone)
-    /// and the new-event push (from the worker, through Firebase).
-    private static let opensPinned: Set<String> = [EventReminders.notificationType, PushNotifications.newPinnedType]
 
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
-        let type = response.notification.request.content.userInfo["type"] as? String
-        let opensPinned = response.actionIdentifier == UNNotificationDefaultActionIdentifier
-            && type.map(Self.opensPinned.contains) == true
         nonisolated(unsafe) let done = completionHandler
-        DispatchQueue.main.async {
-            if opensPinned { MainActor.assumeIsolated { AppNavigation.shared.openPinned() } }
-            done()
-        }
+        DispatchQueue.main.async { done() }
     }
 }
