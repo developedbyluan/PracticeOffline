@@ -284,6 +284,9 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "Practice Offline";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.education";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Records you while you shadow a lesson. Recordings stay on your phone.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Records your voice while you shadow a lesson.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Saves a recording to your Photos when you ask.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
@@ -330,6 +333,9 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "Practice Offline";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.education";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Records you while you shadow a lesson. Recordings stay on your phone.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Records your voice while you shadow a lesson.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Saves a recording to your Photos when you ask.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
