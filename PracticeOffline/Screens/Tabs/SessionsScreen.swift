@@ -3,7 +3,8 @@ import SwiftUI
 
 /// Port of src/app/(tabs)/sessions.tsx: listening history, one row per lesson, most
 /// listening time first. Only the signed-in user's sessions. Tapping a row opens that
-/// lesson's sessions. The Upload button sends them to the server.
+/// lesson's sessions. The Upload button sends them to the server. Beyond the Android app:
+/// a downloaded lesson's row has a Play button that opens the player.
 struct SessionsScreen: View {
     @Environment(Clerk.self) private var clerk
 
@@ -27,11 +28,15 @@ struct SessionsList: View {
         let thumbnailFile: URL?
         let totalSeconds: Int
         let sessionCount: Int
+        /// Opens the player; nil when the lesson isn't downloaded on this phone.
+        let player: PlayerRequest?
         var id: Int { mediaId }
     }
 
     @State private var rows: [LessonRow]?
     @State private var uploading = false
+    /// The lesson open in the player sheet.
+    @State private var player: PlayerRequest?
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -47,6 +52,10 @@ struct SessionsList: View {
                 .navigationDestination(for: LessonSessionsScreen.Route.self) { route in
                     LessonSessionsScreen(route: route)
                 }
+        }
+        // The same player as the Home tab. Closing it reloads, so the new time shows.
+        .sheet(item: $player, onDismiss: { Task { await load() } }) { request in
+            PlayerScreen(request: request)
         }
         // Reload every time the tab is shown, so new sessions and deletions appear.
         .onAppear { Task { await load() } }
@@ -79,6 +88,11 @@ struct SessionsList: View {
                 ForEach(rows) { row in
                     NavigationLink(value: LessonSessionsScreen.Route(mediaId: row.mediaId, name: row.name, userId: userId)) {
                         rowView(row)
+                    }
+                    .accessibilityActions {
+                        if let request = row.player {
+                            Button("Play") { player = request }
+                        }
                     }
                 }
             } header: {
@@ -117,11 +131,34 @@ struct SessionsList: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if let request = row.player {
+                playButton(request)
+            }
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(row.name), \(formatDuration(row.totalSeconds)), \(sessions)")
         .accessibilityHint("Shows each session")
+    }
+
+    /// A round blue Play button. Tapping it opens the player, not the row's sessions.
+    private func playButton(_ request: PlayerRequest) -> some View {
+        Button {
+            player = request
+        } label: {
+            Image(systemName: "play.fill")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 36, height: 36)
+                .background(.blue, in: .circle)
+                // A bigger tap area than the circle.
+                .frame(width: 44, height: 44)
+                .contentShape(.rect)
+        }
+        // Borderless, so only the button reacts, not the whole row.
+        .buttonStyle(.borderless)
     }
 
     /// A blue pill; a spinner and "Uploading…" while it runs, and it can't be tapped twice.
@@ -172,15 +209,31 @@ struct SessionsList: View {
             let download = item == nil ? downloads.downloadDetails(mediaId: total.mediaId) : nil
             let name = item?.fileName ?? download?.fileName
             let thumbnail = item?.fileThumbnailUrl ?? download?.thumbnailUrl
+            let title = (name?.isEmpty == false ? name : nil) ?? "Lesson \(total.mediaId)"
             return LessonRow(
                 mediaId: total.mediaId,
-                name: (name?.isEmpty == false ? name : nil) ?? "Lesson \(total.mediaId)",
+                name: title,
                 thumbnailURL: thumbnail?.isEmpty == false ? thumbnail : nil,
                 thumbnailFile: downloads.localThumbnailURL(mediaId: total.mediaId),
                 totalSeconds: total.totalSeconds,
-                sessionCount: total.sessionCount
+                sessionCount: total.sessionCount,
+                player: playerRequest(mediaId: total.mediaId, title: title, author: item?.fileAuthor)
             )
         }
+    }
+
+    /// What the player needs, from the details saved with the download; nil if the
+    /// lesson's file isn't on the phone.
+    private func playerRequest(mediaId: Int, title: String, author: String?) -> PlayerRequest? {
+        let downloads = MediaDownloads.shared
+        guard let record = downloads.downloadDetails(mediaId: mediaId),
+              downloads.localMediaURL(mediaId: mediaId, fileUrl: record.fileUrl) != nil else { return nil }
+        let source = DownloadSource(
+            mediaId: mediaId, fileUrl: record.fileUrl, fileJsonId: record.fileJsonId,
+            thumbnailUrl: record.thumbnailUrl, updatedAtOfMedia: record.updatedAtOfMedia,
+            fileName: record.fileName, fileAuthor: record.fileAuthor, fileSlug: record.fileSlug
+        )
+        return PlayerRequest(source: source, title: title, author: author ?? record.fileAuthor ?? "")
     }
 }
 
