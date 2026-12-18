@@ -233,8 +233,13 @@ struct PlayerLayout<Media: View>: View {
                 Task { await toggleRecording() }
             }
             .disabled(recorder.isBusy || !isLoaded || !recordingAllowed)
+            // Greyed out while the lesson plays: starting the camera then cuts the lesson's
+            // sound on iPhone. Still tappable, to say why.
+            .opacity(recordWaitsForPause ? 0.35 : 1)
             .accessibilityLabel(recorder.isRecording ? "Stop recording" : "Record yourself")
-            .accessibilityHint(recorder.isRecording ? "" : "Films you with the front camera while the lesson plays")
+            .accessibilityHint(recorder.isRecording ? ""
+                               : recordWaitsForPause ? "Pause the lesson first"
+                               : "Films you with the front camera. Then press Play.")
 
             MenuButton(systemImage: "video", caption: recordingCount > 0 ? "Recordings (\(recordingCount))" : "Recordings",
                        color: .gray) {
@@ -264,14 +269,20 @@ struct PlayerLayout<Media: View>: View {
         onPlay()
     }
 
-    /// Starts recording and plays the lesson, or stops recording (the lesson keeps going).
+    /// Record waits until the lesson is paused (see the Record button).
+    private var recordWaitsForPause: Bool { playing && !recorder.isRecording }
+
+    /// Starts recording (then you press Play), or stops recording (the lesson keeps going).
     private func toggleRecording() async {
         if recorder.isRecording {
             recorder.stop()
             return
         }
-        guard await recorder.start(mediaId: mediaId) else { return }
-        if !playing { await togglePlay() }
+        guard !recordWaitsForPause else {
+            Toast.show("Pause the lesson to start recording.")
+            return
+        }
+        _ = await recorder.start(mediaId: mediaId)
     }
 
     private func skip(_ delta: Double) {

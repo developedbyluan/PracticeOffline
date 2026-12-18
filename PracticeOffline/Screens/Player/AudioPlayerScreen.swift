@@ -144,6 +144,7 @@ final class PlaybackEngine {
         }
         watchAppState()
         watchEnd()
+        watchSystemPauses()
         isLoaded = true
         setUpLockScreen()
         await loadArtwork()
@@ -205,8 +206,9 @@ final class PlaybackEngine {
 
     func pause() {
         pauseCount += 1
-        player.pause()
+        // Before pausing, so the speed change isn't taken for a pause by iOS.
         playing = false
+        player.pause()
         playTime.setPlaying(false)
         updateNowPlaying()
         savePosition()
@@ -266,6 +268,27 @@ final class PlaybackEngine {
             MainActor.assumeIsolated { self?.reachedEnd() }
         }
         appObservers.append(observer)
+    }
+
+    /// iOS can pause the player without telling the screen: a phone call or headphones taken
+    /// out. The button then still showed Pause.
+    /// The time updates stop when the player stops, so watch the player's speed instead.
+    private func watchSystemPauses() {
+        let rate = NotificationCenter.default.addObserver(
+            forName: AVPlayer.rateDidChangeNotification, object: player, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.rateChanged() }
+        }
+        appObservers.append(rate)
+    }
+
+    private func rateChanged() {
+        guard !stopped, player.rate == 0, playing else { return }
+        // Paused by iOS, not by Pause (which sets `playing` to false first).
+        playing = false
+        playTime.setPlaying(false)
+        updateNowPlaying()
+        savePosition()
     }
 
     /// When the app leaves the screen. Playback goes on; this is in case the app is then closed.
