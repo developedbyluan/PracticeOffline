@@ -26,7 +26,7 @@ final class NotificationPermission {
 
     /// Checks the current permission. Runs at startup and whenever the app comes back to
     /// the front (it may have been changed in the iPhone's Settings). When it goes from
-    /// not allowed to allowed, the reminders are set up again.
+    /// not allowed to allowed, the practice reminders are set up again.
     func refresh() async {
         let next = await Self.currentStatus()
         let wasGranted = granted
@@ -34,8 +34,6 @@ final class NotificationPermission {
         status = next
         if !firstCheck, !wasGranted, granted {
             PracticeReminders.shared.sync()
-            EventReminders.shared.resync()
-            PushNotifications.shared.sync()
         }
     }
 

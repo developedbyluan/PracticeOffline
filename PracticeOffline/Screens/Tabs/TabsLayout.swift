@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// Port of src/app/(tabs)/_layout.tsx: the four bottom tabs.
+/// Port of src/app/(tabs)/_layout.tsx: the bottom tabs. The Android app's Pinned tab is
+/// left out on purpose.
 struct TabsLayout: View {
-    /// Shared, so tapping an event reminder can switch to the Pinned tab.
     @State private var navigation = AppNavigation.shared
 
     var body: some View {
@@ -13,9 +13,6 @@ struct TabsLayout: View {
             SessionsScreen()
                 .tabItem { Label("Sessions", systemImage: "clock") }
                 .tag(AppNavigation.Tab.sessions)
-            PinnedScreen()
-                .tabItem { Label("Pinned", systemImage: "pin") }
-                .tag(AppNavigation.Tab.pinned)
             SettingsScreen()
                 .tabItem { Label("Settings", systemImage: "gear") }
                 .tag(AppNavigation.Tab.settings)

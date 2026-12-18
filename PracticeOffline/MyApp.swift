@@ -39,8 +39,6 @@ import SwiftUI
                     .onChange(of: scenePhase) { _, phase in
                         if phase == .active {
                             Task { await NotificationPermission.shared.refresh() }
-                            // Only sends a request when something changed.
-                            PushNotifications.shared.sync()
                         }
                     }
             }
