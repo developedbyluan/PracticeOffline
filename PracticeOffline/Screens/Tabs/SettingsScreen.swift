@@ -3,7 +3,7 @@ import ClerkKitUI
 import SwiftUI
 
 /// Port of src/app/(tabs)/settings.tsx (see docs/settings-account.md): the Account section
-/// (who's signed in, Clerk's profile screen, Sign out) and the notification settings.
+/// (who's signed in, Clerk's profile screen, Sign out, Delete account) and the notification settings.
 struct SettingsScreen: View {
     var body: some View {
         NavigationStack {
@@ -22,7 +22,8 @@ struct SettingsScreen: View {
     }
 }
 
-/// Who's signed in, a way into Clerk's profile screen, and Sign out.
+/// Who's signed in, a way into Clerk's profile screen, Sign out, and Delete account
+/// (Apple requires apps with accounts to let people delete them in the app).
 /// Signing out (here or inside Clerk's screen) clears `clerk.user`, so MainScreen swaps the
 /// tabs for the sign-in screen by itself.
 private struct AccountSection: View {
@@ -30,6 +31,8 @@ private struct AccountSection: View {
     @State private var profileOpen = false
     @State private var confirmSignOut = false
     @State private var signingOut = false
+    @State private var confirmDelete = false
+    @State private var deleting = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var user: User? { clerk.user }
@@ -64,7 +67,20 @@ private struct AccountSection: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .foregroundStyle(.red)
-            .disabled(signingOut)
+            .disabled(signingOut || deleting)
+
+            Button(role: .destructive) { confirmDelete = true } label: {
+                Group {
+                    if deleting {
+                        ProgressView().tint(.red)
+                    } else {
+                        Text("Delete account")
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .foregroundStyle(.red)
+            .disabled(user == nil || signingOut || deleting)
         }
         // Clerk's profile screen slides up, like the player. Its own close button closes it.
         .sheet(isPresented: $profileOpen) {
@@ -75,6 +91,12 @@ private struct AccountSection: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Downloaded lessons stay on this phone.")
+        }
+        .alert("Delete your account?", isPresented: $confirmDelete) {
+            Button("Delete account", role: .destructive) { Task { await deleteAccount() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Your account will be permanently deleted and you'll be signed out. This can't be undone.")
         }
     }
 
@@ -122,6 +144,20 @@ private struct AccountSection: View {
         .frame(width: 40, height: 40)
         .clipShape(.circle)
         .accessibilityHidden(true)
+    }
+
+    private func deleteAccount() async {
+        guard let user else { return }
+        deleting = true
+        do {
+            try await user.delete()
+            // Clerk signs out by itself; MainScreen then shows the sign-in screen and
+            // cancels this account's reminders and push registration.
+        } catch {
+            print("Couldn't delete account:", error)
+            Toast.show("Couldn't delete your account. Please try again, or sign out and back in first.")
+            deleting = false
+        }
     }
 
     private func signOut() async {

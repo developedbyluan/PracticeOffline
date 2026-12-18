@@ -13,8 +13,9 @@ enum TranscriptResult {
 /// - Answer lines stay blurred until they're spoken.
 /// - Lines in the repeat range get a blue bar; long-pressing a line adds it to the range.
 ///
-/// Beyond the Android app: each line also shows its IPA and Vietnamese, and questions and
-/// answers get a Q or A badge (the badge style comes from the Android fullscreen subtitles).
+/// Beyond the Android app: questions and answers get a Q or A badge (the badge style comes
+/// from the Android fullscreen subtitles). Only the English is shown: the IPA and
+/// Vietnamese in the transcript data are left out on purpose.
 struct TranscriptView: View {
     let lines: [TranscriptLine]
     /// seconds
@@ -104,9 +105,6 @@ private struct TranscriptLineView: View, Equatable {
     let fontSize: CGFloat
     let lineHeight: CGFloat
 
-    /// The IPA and Vietnamese are a little smaller than the English.
-    private var smallSize: CGFloat { (fontSize * 0.875).rounded() }
-
     private enum Badge { case question, answer }
 
     private var badge: Badge? {
@@ -154,24 +152,11 @@ private struct TranscriptLineView: View, Equatable {
     }
 
     private var texts: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(line.target.trimmingCharacters(in: .whitespacesAndNewlines))
-                .font(.system(size: fontSize))
-                .lineSpacing(max(0, lineHeight - fontSize * 1.2))
-                .foregroundStyle(isActive ? Color.primary : Color(.systemGray2))
-            if !line.ipa.isEmpty {
-                Text(line.ipa)
-                    .font(.system(size: smallSize))
-                    .foregroundStyle(isActive ? Color.secondary : Color(.systemGray3))
-            }
-            if !line.mine.isEmpty {
-                Text(line.mine)
-                    .font(.system(size: smallSize))
-                    .italic()
-                    .foregroundStyle(isActive ? Color.secondary : Color(.systemGray3))
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        Text(line.target.trimmingCharacters(in: .whitespacesAndNewlines))
+            .font(.system(size: fontSize))
+            .lineSpacing(max(0, lineHeight - fontSize * 1.2))
+            .foregroundStyle(isActive ? Color.primary : Color(.systemGray2))
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     static func == (a: Self, b: Self) -> Bool {
