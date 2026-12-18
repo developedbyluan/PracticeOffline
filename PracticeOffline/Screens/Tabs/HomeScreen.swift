@@ -4,6 +4,8 @@ import SwiftUI
 /// Port of src/app/(tabs)/index.tsx: the user's favorite lessons.
 /// Shows the saved list right away, then loads a fresh one. Pull down to refresh.
 /// If loading fails, the list on screen stays with a banner explaining why.
+/// Beyond the Android app: a search field filters the lessons by name, on the phone
+/// (so it works offline too).
 struct HomeScreen: View {
     /// `items` may be the saved copy. `problem` says why the latest request failed; with
     /// no saved copy (`items == nil`) the screen explains the problem with a Try again button.
@@ -24,22 +26,27 @@ struct HomeScreen: View {
     @State private var downloads = MediaDownloads.shared
     /// The lesson open in the player sheet.
     @State private var player: PlayerRequest?
+    /// The search field's text.
+    @State private var query = ""
 
     private var userId: String? { clerk.user?.id }
 
     var body: some View {
-        content
-            .task(id: userId) { await firstLoad() }
-            // The player slides up over the tabs, like the Expo app's modal.
-            .sheet(item: $player) { request in
-                PlayerScreen(request: request)
+        NavigationStack {
+            content
+                .navigationTitle("Home")
+        }
+        .task(id: userId) { await firstLoad() }
+        // The player slides up over the tabs, like the Expo app's modal.
+        .sheet(item: $player) { request in
+            PlayerScreen(request: request)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            // Refresh when the app comes back to the foreground, so server updates are noticed.
+            if phase == .active, let userId, isStale {
+                Task { await fetchFresh(userId: userId) }
             }
-            .onChange(of: scenePhase) { _, phase in
-                // Refresh when the app comes back to the foreground, so server updates are noticed.
-                if phase == .active, let userId, isStale {
-                    Task { await fetchFresh(userId: userId) }
-                }
-            }
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -64,34 +71,50 @@ struct HomeScreen: View {
     private func list(items: [MediaItem], problem: LoadProblem?, userId: String) -> some View {
         // Every lesson on the phone; the ones not in the list get their own section.
         let favoriteIds = Set(items.map(\.mediaId))
-        let leftovers = downloads.downloadedItems().filter { !favoriteIds.contains($0.mediaId) }
-        let nothingAtAll = items.isEmpty && leftovers.isEmpty
+        let allLeftovers = downloads.downloadedItems().filter { !favoriteIds.contains($0.mediaId) }
+        let nothingAtAll = items.isEmpty && allLeftovers.isEmpty
+        // The search: lesson names containing the typed words, ignoring capitals and accents.
+        let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let searching = !search.isEmpty
+        let matches = { (name: String) in !searching || name.localizedStandardContains(search) }
+        let shownItems = items.filter { matches($0.fileName) }
+        let leftovers = allLeftovers.filter { matches($0.record.fileName ?? "Lesson \($0.mediaId)") }
+        let noResults = searching && !nothingAtAll && shownItems.isEmpty && leftovers.isEmpty
 
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 32) {
                 if let problem {
                     StatusBanner(kind: problem)
                 }
-                if nothingAtAll {
+                if noResults {
+                    EmptyState(
+                        "No results",
+                        systemImage: "magnifyingglass",
+                        message: "No lesson names match \u{201C}\(search)\u{201D}."
+                    )
+                    .padding(.top, 40)
+                } else if nothingAtAll {
                     noFavorites
                         // Fills the screen, so the message sits in the middle.
                         .containerRelativeFrame(.vertical) { height, _ in max(height - 40, 0) }
-                } else if items.isEmpty {
+                } else if items.isEmpty && !searching {
                     Text("You have no favorites yet.")
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity)
                         .padding(.top, 16)
                 }
-                ForEach(items) { item in
+                ForEach(shownItems) { item in
                     MediaCard(item: item) { player = $0 }
                 }
                 if !leftovers.isEmpty {
-                    notInFavorites(leftovers)
+                    // No line above it when it's the only thing shown (a search).
+                    notInFavorites(leftovers, divider: !shownItems.isEmpty || !searching)
                 }
             }
             .padding(20)
         }
         .refreshable { await fetchFresh(userId: userId) }
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search lessons")
     }
 
     /// No favorites and nothing downloaded.
@@ -105,9 +128,11 @@ struct HomeScreen: View {
 
     /// Downloads whose lesson left the favorites list. They stay on the phone until the
     /// user removes them, and still play offline.
-    @ViewBuilder private func notInFavorites(_ leftovers: [DownloadedItem]) -> some View {
+    @ViewBuilder private func notInFavorites(_ leftovers: [DownloadedItem], divider: Bool) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Divider().padding(.bottom, 20)
+            if divider {
+                Divider().padding(.bottom, 20)
+            }
             Text("Not in favorites anymore")
                 .font(.title3.bold())
                 .accessibilityAddTraits(.isHeader)
