@@ -114,12 +114,10 @@ struct PlayerLayout<Media: View>: View {
         .onChange(of: currentTime) { previous, current in
             loopIfNeeded(previous: previous, current: current)
         }
-        // The selfie preview, top right, over the picture.
-        .overlay(alignment: .topTrailing) {
+        // The selfie preview: drag it to any corner, tap it to shrink it.
+        .overlay {
             if recorder.isRecording || recorder.state == .starting, let session = recorder.session {
-                SelfiePreview(session: session, since: recordingSince)
-                    .padding(.top, 64)
-                    .padding(.trailing, 12)
+                FloatingSelfie(session: session, since: recordingSince)
                     .transition(.opacity)
             }
         }
@@ -385,35 +383,131 @@ private struct SkipButton: View {
     }
 }
 
-/// The small mirrored camera picture with a red dot and the recording time.
-private struct SelfiePreview: View {
+/// A corner of the player for the selfie preview.
+private enum SelfieCorner: String {
+    case topLeading, topTrailing, bottomLeading, bottomTrailing
+
+    var isTop: Bool { self == .topLeading || self == .topTrailing }
+    var isLeading: Bool { self == .topLeading || self == .bottomLeading }
+
+    static func nearest(to point: CGPoint, in size: CGSize) -> SelfieCorner {
+        let top = point.y < size.height / 2
+        let leading = point.x < size.width / 2
+        switch (top, leading) {
+        case (true, true): return .topLeading
+        case (true, false): return .topTrailing
+        case (false, true): return .bottomLeading
+        case (false, false): return .bottomTrailing
+        }
+    }
+}
+
+/// The selfie preview, floating over the player. Drag it and it snaps to the nearest
+/// corner (remembered for next time); tap it to shrink it to a small pill so nothing is
+/// covered, and tap the pill to bring it back. Recording goes on either way.
+private struct FloatingSelfie: View {
     let session: AVCaptureSession
     let since: Date?
 
+    @AppStorage("selfieCorner") private var cornerName = SelfieCorner.topTrailing.rawValue
+    @AppStorage("selfieCollapsed") private var collapsed = false
+    @State private var drag: CGSize = .zero
+
+    /// Keeps the top corners under the title, and the bottom ones above the seek bar,
+    /// Play and the menu row.
+    private static let topInset: CGFloat = 64
+    private static let bottomInset: CGFloat = 244
+    private static let sideInset: CGFloat = 12
+
+    private var corner: SelfieCorner { SelfieCorner(rawValue: cornerName) ?? .topTrailing }
+
     var body: some View {
-        CameraPreview(session: session)
-            .frame(width: 112, height: 150)
-            .clipShape(.rect(cornerRadius: 14))
-            .overlay(alignment: .bottom) {
-                if let since {
-                    HStack(spacing: 4) {
-                        Circle().fill(.red).frame(width: 8, height: 8)
-                        TimelineView(.periodic(from: since, by: 1)) { context in
-                            Text(formatTime(context.date.timeIntervalSince(since)))
-                                .font(.caption2.monospacedDigit().weight(.semibold))
-                                .foregroundStyle(.white)
+        GeometryReader { geo in
+            let size = collapsed ? CGSize(width: 86, height: 32) : CGSize(width: 112, height: 150)
+            let center = center(for: corner, size: size, in: geo.size)
+            SelfiePreview(session: session, since: since, collapsed: collapsed)
+                .frame(width: size.width, height: size.height)
+                .contentShape(.rect)
+                .position(x: center.x + drag.width, y: center.y + drag.height)
+                .gesture(
+                    DragGesture(minimumDistance: 8)
+                        .onChanged { drag = $0.translation }
+                        .onEnded { value in
+                            let dropped = CGPoint(x: center.x + value.translation.width,
+                                                  y: center.y + value.translation.height)
+                            withAnimation(.spring(duration: 0.3)) {
+                                cornerName = SelfieCorner.nearest(to: dropped, in: geo.size).rawValue
+                                drag = .zero
+                            }
                         }
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(.black.opacity(0.55), in: .capsule)
-                    .padding(.bottom, 6)
+                )
+                .onTapGesture {
+                    withAnimation(.spring(duration: 0.25)) { collapsed.toggle() }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(collapsed ? "Recording, camera preview hidden" : "Recording, camera preview")
+                .accessibilityHint(collapsed ? "Shows the camera preview" : "Hides the camera preview")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityActions {
+                    Button("Move to top left") { cornerName = SelfieCorner.topLeading.rawValue }
+                    Button("Move to top right") { cornerName = SelfieCorner.topTrailing.rawValue }
+                    Button("Move to bottom left") { cornerName = SelfieCorner.bottomLeading.rawValue }
+                    Button("Move to bottom right") { cornerName = SelfieCorner.bottomTrailing.rawValue }
+                }
+        }
+    }
+
+    private func center(for corner: SelfieCorner, size: CGSize, in area: CGSize) -> CGPoint {
+        let x = corner.isLeading
+            ? Self.sideInset + size.width / 2
+            : area.width - Self.sideInset - size.width / 2
+        let y = corner.isTop
+            ? Self.topInset + size.height / 2
+            : area.height - Self.bottomInset - size.height / 2
+        return CGPoint(x: x, y: y)
+    }
+}
+
+/// The small mirrored camera picture with a red dot and the recording time, or just the
+/// dot and the time in a pill when shrunk.
+private struct SelfiePreview: View {
+    let session: AVCaptureSession
+    let since: Date?
+    let collapsed: Bool
+
+    var body: some View {
+        if collapsed {
+            timer
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(.black.opacity(0.7), in: .capsule)
+                .overlay(Capsule().stroke(.white.opacity(0.8), lineWidth: 1.5))
+                .shadow(radius: 4)
+        } else {
+            CameraPreview(session: session)
+                .clipShape(.rect(cornerRadius: 14))
+                .overlay(alignment: .bottom) {
+                    timer
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(.black.opacity(0.55), in: .capsule)
+                        .padding(.bottom, 6)
+                }
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.8), lineWidth: 2))
+                .shadow(radius: 6)
+        }
+    }
+
+    private var timer: some View {
+        HStack(spacing: 4) {
+            Circle().fill(.red).frame(width: 8, height: 8)
+            if let since {
+                TimelineView(.periodic(from: since, by: 1)) { context in
+                    Text(formatTime(context.date.timeIntervalSince(since)))
+                        .font(.caption2.monospacedDigit().weight(.semibold))
+                        .foregroundStyle(.white)
                 }
             }
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.8), lineWidth: 2))
-            .shadow(radius: 6)
-            .accessibilityElement()
-            .accessibilityLabel("Recording")
+        }
     }
 }
 
